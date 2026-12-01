@@ -1,0 +1,28 @@
+{
+  "name": "repo-security-skill",
+  "version": "1.0.0",
+  "description": "Autonomous Zero-Dependency Cybersecurity Auditor, STRIDE Threat Modeling & Remediation Skill for AI Agents (OWASP Top 10, OWASP LLM Top 10, Supply Chain / Zero-Slop-Squatting).",
+  "license": "MIT",
+  "bin": {
+    "repo-security-check": "./scripts/check_security.cjs"
+  },
+  "scripts": {
+    "audit": "node ./scripts/check_security.cjs"
+  },
+  "keywords": [
+    "ai-skill",
+    "agent-skills",
+    "gemini-cli",
+    "antigravity",
+    "claude-code",
+    "cybersecurity",
+    "owasp",
+    "owasp-llm",
+    "threat-modeling",
+    "stride",
+    "supply-chain-security"
+  ],
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}

@@ -1,0 +1,452 @@
+#!/usr/bin/env node
+/**
+ * Repo Security — Deterministic Zero-Dependency Cybersecurity Auditor (0 LLM Tokens)
+ * Scans OWASP Web, OWASP LLM, Uploads/ReDoS, Secrets/Webhooks, Security Headers & Supply Chain.
+ * Emits `.arch-security/security-manifest.json`, `.arch-security/remediation-prompt.md`,
+ * and an explicit `[NEXT_ACTION_HINT]` nudge on stdout so any AI CLI can act autonomously
+ * with or without `repo-refactor`.
+ *
+ * Usage:
+ *   node check_security.cjs <repoPath> [--json] [--lang en|pt-BR] [--dry-run]
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const IGNORE_DIRS = new Set([
+  'node_modules', '.next', '.git', 'dist', 'build', 'out',
+  '.arch-visualizer', '.arch-security', 'coverage', 'android', 'ios', 'drizzle'
+]);
+
+const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
+
+function norm(p) {
+  return String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function isTestFile(relPath) {
+  return /(^|\/)(__tests__|tests|test)\/|\.(test|spec)\.[jt]sx?$/i.test(relPath);
+}
+
+function walkFiles(rootDir, currentDir = rootDir, acc = []) {
+  if (!fs.existsSync(currentDir)) return acc;
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (!IGNORE_DIRS.has(entry.name)) {
+        walkFiles(rootDir, path.join(currentDir, entry.name), acc);
+      }
+    } else if (CODE_EXTS.has(path.extname(entry.name))) {
+      const full = path.join(currentDir, entry.name);
+      acc.push({ full, rel: norm(path.relative(rootDir, full)) });
+    }
+  }
+  return acc;
+}
+
+function findLineNumber(content, regexOrText) {
+  const idx = typeof regexOrText === 'string'
+    ? content.indexOf(regexOrText)
+    : content.search(regexOrText);
+  if (idx < 0) return 1;
+  return content.slice(0, idx).split('\n').length;
+}
+
+function loadSecurityConfig(absRepo) {
+  const cfgPath = path.join(absRepo, '.arch-security.json');
+  const defaults = {
+    authPattern: null,
+    apiDir: 'src/app/api',
+    publicRoutes: [],
+    auditedSinks: [],
+    requireSecurityHeaders: true
+  };
+  if (!fs.existsSync(cfgPath)) return { config: defaults, hasConfig: false };
+  try {
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    return { config: { ...defaults, ...raw }, hasConfig: true };
+  } catch {
+    return { config: defaults, hasConfig: false };
+  }
+}
+
+function auditSecurity(absRepo) {
+  const { config, hasConfig } = loadSecurityConfig(absRepo);
+  const allFiles = walkFiles(absRepo);
+  const prodFiles = allFiles.filter((f) => !isTestFile(f.rel));
+  const findings = [];
+
+  const push = (item) => {
+    findings.push({
+      id: `SEC-${String(findings.length + 1).padStart(3, '0')}`,
+      severity: item.severity,
+      wave: item.severity === 'P0' || item.severity === 'P1' ? 1 : 2,
+      waveId: item.severity === 'P0' || item.severity === 'P1' ? 'W1' : 'W2',
+      category: item.category,
+      owaspRef: item.owaspRef,
+      file: item.file,
+      line: item.line || 1,
+      message: item.message,
+      remediation: item.remediation
+    });
+  };
+
+  // 1. API Auth Boundary (OWASP A01)
+  const apiPrefix = norm(config.apiDir).replace(/\/$/, '') + '/';
+  const publicSet = new Set((config.publicRoutes || []).map(norm));
+  const fallbackAuthRe = /\b(requireAuthenticatedTenant|getServerSession|getUser|requireAuth|verifyJwt|authenticateRequest)\s*\(/;
+
+  for (const f of prodFiles) {
+    if (!f.rel.startsWith(apiPrefix) || !/route\.[jt]sx?$/.test(f.rel)) continue;
+    const relFromApi = f.rel.slice(apiPrefix.length);
+    if (publicSet.has(relFromApi) || publicSet.has(f.rel)) continue;
+    const content = fs.readFileSync(f.full, 'utf8');
+    const hasAuth = config.authPattern
+      ? content.includes(config.authPattern)
+      : fallbackAuthRe.test(content);
+    if (!hasAuth) {
+      push({
+        severity: 'P0',
+        category: 'API Auth Boundary',
+        owaspRef: 'OWASP A01: Broken Access Control',
+        file: f.rel,
+        line: 1,
+        message: `Private API route missing authoritative server-side auth check (${config.authPattern || 'auth helper'}).`,
+        remediation: `Call ${config.authPattern || 'your server-side auth guard'} before reading/mutating data, or explicitly allowlist in .arch-security.json if intentionally public.`
+      });
+    }
+  }
+
+  // 2. Hardcoded Secrets & Weak Webhook Comparison (OWASP A02 / A08)
+  const secretPatterns = [
+    { name: 'Stripe Live Key', re: /\bsk_live_[A-Za-z0-9]{12,}/ },
+    { name: 'Google API Key', re: /\bAIza[0-9A-Za-z_-]{30,}/ },
+    { name: 'GitHub Token', re: /\bghp_[A-Za-z0-9]{20,}/ },
+    { name: 'Private Key PEM', re: /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/ }
+  ];
+  const weakSigRe = /\b(signatureHeader|webhookSecret|stripeSignature)\s*===\s*/;
+
+  for (const f of prodFiles) {
+    const content = fs.readFileSync(f.full, 'utf8');
+    for (const sp of secretPatterns) {
+      if (sp.re.test(content)) {
+        push({
+          severity: 'P0',
+          category: 'Hardcoded Secret',
+          owaspRef: 'OWASP A02: Cryptographic Failures',
+          file: f.rel,
+          line: findLineNumber(content, sp.re),
+          message: `Possible hardcoded secret detected (${sp.name}).`,
+          remediation: 'Revoke the exposed credential immediately and move it to environment variables (.env).'
+        });
+      }
+    }
+    if (weakSigRe.test(content)) {
+      push({
+        severity: 'P0',
+        category: 'Webhook Cryptography',
+        owaspRef: 'OWASP A08: Software & Data Integrity Failures',
+        file: f.rel,
+        line: findLineNumber(content, weakSigRe),
+        message: 'Non-constant-time comparison (===) detected on webhook signature or secret.',
+        remediation: 'Use HMAC-SHA256 + crypto.timingSafeEqual() and validate replay timestamp tolerance.'
+      });
+    }
+  }
+
+  // 3. Dangerous Sinks (OWASP A03)
+  const auditedSinks = Array.isArray(config.auditedSinks) ? config.auditedSinks : [];
+  const sinkRules = [
+    { name: 'eval()', re: /\beval\s*\(/, severity: 'P0' },
+    { name: 'new Function()', re: /\bnew\s+Function\s*\(/, severity: 'P0' },
+    { name: 'sql.raw()', re: /\bsql\.raw\s*\(/, severity: 'P0' },
+    { name: 'dangerouslySetInnerHTML', re: /\bdangerouslySetInnerHTML\b/, severity: 'P1' },
+    { name: '.innerHTML =', re: /\.innerHTML\s*=/, severity: 'P1' }
+  ];
+
+  for (const f of prodFiles) {
+    let content = fs.readFileSync(f.full, 'utf8');
+    for (const sink of auditedSinks) {
+      if (norm(sink.file) === f.rel && sink.pattern) {
+        content = content.split(sink.pattern).join('');
+      }
+    }
+    for (const rule of sinkRules) {
+      if (rule.re.test(content)) {
+        push({
+          severity: rule.severity,
+          category: 'Dangerous Sink',
+          owaspRef: 'OWASP A03: Injection / XSS',
+          file: f.rel,
+          line: findLineNumber(content, rule.re),
+          message: `Dangerous sink '${rule.name}' detected in production code.`,
+          remediation: `Eliminate '${rule.name}' or sanitize strictly and register an audited exception in .arch-security.json.`
+        });
+      }
+    }
+  }
+
+  // 4. HTTP Security Headers & Cookies (OWASP A05)
+  const nextConfigFile = ['next.config.ts', 'next.config.mjs', 'next.config.js']
+    .map((name) => path.join(absRepo, name))
+    .find((p) => fs.existsSync(p));
+
+  if (nextConfigFile && config.requireSecurityHeaders !== false) {
+    const cfgText = fs.readFileSync(nextConfigFile, 'utf8');
+    const relCfg = norm(path.relative(absRepo, nextConfigFile));
+    const required = [
+      'X-Frame-Options',
+      'X-Content-Type-Options',
+      'Referrer-Policy',
+      'Strict-Transport-Security',
+      'Content-Security-Policy',
+      'no-store'
+    ];
+    const missing = required.filter((h) => !cfgText.includes(h));
+    if (missing.length > 0) {
+      push({
+        severity: 'P1',
+        category: 'HTTP Security Headers',
+        owaspRef: 'OWASP A05: Security Misconfiguration',
+        file: relCfg,
+        line: 1,
+        message: `Missing recommended HTTP security headers/directives: ${missing.join(', ')}.`,
+        remediation: 'Add headers() in next.config.* enforcing CSP, X-Frame-Options, HSTS, nosniff, Referrer-Policy, and Cache-Control: no-store on /api/:path*.'
+      });
+    }
+  }
+
+  for (const f of prodFiles) {
+    if (!f.rel.startsWith(apiPrefix)) continue;
+    const content = fs.readFileSync(f.full, 'utf8');
+    if (content.includes('cookies.set(') && !/secure\s*:/.test(content)) {
+      push({
+        severity: 'P2',
+        category: 'Cookie Hardening',
+        owaspRef: 'OWASP A05: Security Misconfiguration',
+        file: f.rel,
+        line: findLineNumber(content, 'cookies.set('),
+        message: 'Cookie set without explicit `secure` attribute.',
+        remediation: "Set `secure: process.env.NODE_ENV === 'production'` on cookie options."
+      });
+    }
+  }
+
+  // 5. Unbounded Uploads & Dynamic ReDoS (OWASP A03 / A04)
+  const unboundedUploadRe = /(fileBase64|base64|fileContent)\s*:\s*z\.string\(\)(?![^,\n}]*\.max\()/;
+  const dynamicRegexRe = /new\s+RegExp\s*\(\s*`[^`]*\$\{/;
+
+  for (const f of prodFiles) {
+    const content = fs.readFileSync(f.full, 'utf8');
+    if (f.rel.startsWith(apiPrefix) && unboundedUploadRe.test(content)) {
+      push({
+        severity: 'P1',
+        category: 'Unbounded Upload',
+        owaspRef: 'OWASP A04: Insecure Design (DoS)',
+        file: f.rel,
+        line: findLineNumber(content, unboundedUploadRe),
+        message: 'Upload/base64 Zod string field lacks an explicit `.max(...)` size cap.',
+        remediation: 'Add `.max(...)` and binary magic-byte verification before processing uploaded files.'
+      });
+    }
+    if (dynamicRegexRe.test(content) && !/(SAFE_[A-Z_]+_RE|escapeRegExp|\/\^\[a-zA-Z0-9)/.test(content)) {
+      push({
+        severity: 'P1',
+        category: 'Dynamic RegExp (ReDoS)',
+        owaspRef: 'OWASP A03: Injection / ReDoS',
+        file: f.rel,
+        line: findLineNumber(content, dynamicRegexRe),
+        message: 'Dynamic `new RegExp(...)` built with template interpolation without visible allowlist guard.',
+        remediation: 'Validate interpolated input against a strict allowlist (e.g., /^[a-zA-Z0-9_-]{1,64}$/) or escape RegExp metacharacters.'
+      });
+    }
+  }
+
+  // 6. LLM Prompt Injection Guardrails (OWASP LLM01)
+  for (const f of prodFiles) {
+    const content = fs.readFileSync(f.full, 'utf8');
+    if (/\b(generateObject|generateText)\s*\(/.test(content) && /\bprompt\s*:/.test(content)) {
+      if (!/untrusted|PROMPT_INJECTION/i.test(content)) {
+        push({
+          severity: 'P2',
+          category: 'LLM Prompt Injection',
+          owaspRef: 'OWASP LLM01: Prompt Injection',
+          file: f.rel,
+          line: findLineNumber(content, /\b(generateObject|generateText)\s*\(/),
+          message: 'LLM invocation passes `prompt:` without explicit untrusted-input delimiter or anti-injection guardrail.',
+          remediation: 'Wrap user input in `<untrusted_user_input>...</untrusted_user_input>` and instruct the system prompt to treat inner content strictly as untrusted data.'
+        });
+      }
+    }
+  }
+
+  // 7. Supply Chain & .gitignore Hygiene (OWASP A06)
+  const gitignorePath = path.join(absRepo, '.gitignore');
+  const gitignoreText = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
+  const gitignoreSafe = /\.arch-security\/?/.test(gitignoreText);
+  if (!gitignoreSafe) {
+    push({
+      severity: 'P1',
+      category: 'Artifact Hygiene',
+      owaspRef: 'Kerckhoffs Principle / Secret Exposure',
+      file: '.gitignore',
+      line: 1,
+      message: '`.arch-security/` is not ignored in `.gitignore` — open vulnerability manifests could be committed accidentally.',
+      remediation: 'Add `/.arch-security/` to `.gitignore` so security scan reports remain local.'
+    });
+  }
+
+  const pkgPath = path.join(absRepo, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      const scripts = pkg.scripts || {};
+      if (scripts.postinstall || scripts.preinstall) {
+        push({
+          severity: 'P2',
+          category: 'Supply Chain',
+          owaspRef: 'OWASP A06: Vulnerable Components',
+          file: 'package.json',
+          line: 1,
+          message: 'Lifecycle install script (`preinstall`/`postinstall`) present in package.json — verify it is intentional.',
+          remediation: 'Audit install lifecycle scripts carefully and prefer explicit build steps.'
+        });
+      }
+    } catch {}
+  }
+
+  const summary = {
+    total: findings.length,
+    p0: findings.filter((f) => f.severity === 'P0').length,
+    p1: findings.filter((f) => f.severity === 'P1').length,
+    p2: findings.filter((f) => f.severity === 'P2').length,
+    p3: findings.filter((f) => f.severity === 'P3').length
+  };
+
+  return {
+    schemaVersion: '1.0.0',
+    generator: 'repo-security v1.0.0',
+    generatedAt: new Date().toISOString(),
+    repoName: path.basename(absRepo),
+    repoPath: absRepo,
+    hasSecurityConfig: hasConfig,
+    gitignoreSafe,
+    scannedFiles: prodFiles.length,
+    summary,
+    findings
+  };
+}
+
+function buildStandalonePrompt(manifest, lang) {
+  const isPt = lang === 'pt-BR';
+  const lines = [
+    isPt
+      ? `# 🛡️ Plano Standalone de Remediação de Segurança — ${manifest.repoName}`
+      : `# 🛡️ Standalone Security Remediation Prompt — ${manifest.repoName}`,
+    '',
+    isPt
+      ? `> Gerado automaticamente por \`${manifest.generator}\` em ${manifest.generatedAt}.`
+      : `> Automatically generated by \`${manifest.generator}\` at ${manifest.generatedAt}.`,
+    isPt
+      ? `> **Placar:** ${manifest.summary.p0} P0 | ${manifest.summary.p1} P1 | ${manifest.summary.p2} P2 | ${manifest.summary.p3} P3 (${manifest.scannedFiles} arquivos auditados).`
+      : `> **Scorecard:** ${manifest.summary.p0} P0 | ${manifest.summary.p1} P1 | ${manifest.summary.p2} P2 | ${manifest.summary.p3} P3 (${manifest.scannedFiles} files audited).`,
+    ''
+  ];
+
+  if (manifest.findings.length === 0) {
+    lines.push(
+      isPt
+        ? '✅ Nenhum achado estático aberto! Mantenha as travas ativas no `security-fitness.test.ts` e revise o Threat Model STRIDE antes da próxima feature sensível.'
+        : '✅ Zero open static findings! Keep your `security-fitness.test.ts` active and run a STRIDE Threat Model before the next sensitive feature.'
+    );
+    return lines.join('\n');
+  }
+
+  lines.push(isPt ? '## Protocolo de Execução Segura (Modo Autônomo)' : '## Safe Execution Protocol (Standalone Mode)');
+  lines.push(
+    isPt
+      ? '1. **Peça aprovação ao desenvolvedor** antes de alterar rotas públicas, schemas ou autenticação.\n2. Para cada item **P0** e **P1**, escreva primeiro um teste automatizado que reproduza a falha.\n3. Aplique a correção mínima mantendo o comportamento legítimo.\n4. Re-execute `check_security.cjs`, `typecheck` e `test` até zerar P0/P1.\n5. Adicione a invariante em `security-fitness.test.ts`.'
+      : '1. **Ask the developer for confirmation** before modifying auth flows, public routes, or schemas.\n2. For each **P0** and **P1** item, write a failing security regression test first.\n3. Apply the minimal surgical fix preserving legitimate behavior.\n4. Re-run `check_security.cjs`, `typecheck`, and `test` until P0/P1 reach zero.\n5. Lock the invariant inside `security-fitness.test.ts`.'
+  );
+  lines.push('', isPt ? '## Achados Priorizados' : '## Prioritized Findings', '');
+
+  for (const f of manifest.findings) {
+    lines.push(`- **[${f.severity}][${f.id}]** \`${f.file}:${f.line}\` (${f.owaspRef})`);
+    lines.push(`  - **Issue:** ${f.message}`);
+    lines.push(`  - **Fix:** ${f.remediation}`);
+  }
+  return lines.join('\n');
+}
+
+function parseArgs(argv) {
+  const opts = { target: process.cwd(), json: false, dryRun: false, lang: 'en' };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--json') opts.json = true;
+    else if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--lang' && argv[i + 1]) opts.lang = argv[++i];
+    else if (!a.startsWith('--')) opts.target = a;
+  }
+  return opts;
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const absRepo = path.resolve(opts.target);
+  if (!fs.existsSync(absRepo)) {
+    console.error(`[repo-security] Directory not found: ${absRepo}`);
+    process.exit(1);
+  }
+
+  const manifest = auditSecurity(absRepo);
+  const promptMd = buildStandalonePrompt(manifest, opts.lang);
+  const outDir = path.join(absRepo, '.arch-security');
+  const manifestPath = path.join(outDir, 'security-manifest.json');
+  const promptPath = path.join(outDir, 'remediation-prompt.md');
+
+  if (!opts.dryRun) {
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+    fs.writeFileSync(promptPath, promptMd, 'utf8');
+  }
+
+  if (opts.json) {
+    console.log(JSON.stringify(manifest, null, 2));
+    return;
+  }
+
+  const s = manifest.summary;
+  console.log(`\n🛡️  [repo-security v1.0.0] Deterministic Security Audit (${opts.lang})`);
+  console.log(`📂 Repository: ${manifest.repoPath} (${manifest.scannedFiles} files scanned)`);
+  console.log(`⚙️  Config (.arch-security.json): ${manifest.hasSecurityConfig ? 'loaded' : 'default heuristics'}`);
+  console.log(`📊 Findings: ${s.p0} P0 | ${s.p1} P1 | ${s.p2} P2 | ${s.p3} P3\n`);
+
+  for (const f of manifest.findings) {
+    console.log(`  [${f.severity}] ${f.id} ${f.file}:${f.line} — ${f.message}`);
+  }
+  if (manifest.findings.length === 0) {
+    console.log('  ✅ 0 open findings detected!');
+  }
+
+  console.log('');
+  if (opts.dryRun) {
+    console.log('[repo-security] --dry-run enabled: no files written.');
+  } else {
+    console.log(`[repo-security] Manifest written: ${norm(path.relative(absRepo, manifestPath))}`);
+    console.log(`[repo-security] Standalone AI prompt written: ${norm(path.relative(absRepo, promptPath))}`);
+  }
+
+  // Explicit CLI Agentic Nudge (100% standalone, optional repo-refactor bridge)
+  console.log(`[NEXT_ACTION_HINT] Findings: ${s.p0} P0 | ${s.p1} P1 | ${s.p2} P2 | ${s.p3} P3`);
+  if (s.total > 0) {
+    console.log('-> Optional integration: if `repo-refactor` is installed, run it to absorb `.arch-security/security-manifest.json` into Wave 1 batches.');
+    console.log('-> Standalone mode (no other skill required): read `.arch-security/remediation-prompt.md` and ask the user for confirmation before applying P0/P1 fixes.');
+  } else {
+    console.log('-> Security gate clean. Keep `security-fitness.test.ts` active in CI.');
+  }
+}
+
+module.exports = { auditSecurity, buildStandalonePrompt };
+
+if (require.main === module) {
+  main();
+}
