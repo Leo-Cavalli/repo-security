@@ -1,6 +1,6 @@
 ---
 name: repo-security
-description: Auditor de cibersegurança autônomo (OWASP Top 10, OWASP LLM Top 10, Supply Chain / Zero-Slop-Squatting e Threat Modeling STRIDE) para projetos construídos com IA. Gera manifesto JSON (`.arch-security/security-manifest.json`), prompt standalone de remediação (`.arch-security/remediation-prompt.md`), sinal `[NEXT_ACTION_HINT]` no CLI e travas automáticas (`security-fitness.test.ts`), funcionando 100% sem depender de outras skills e integrando-se opcionalmente ao `repo-refactor`.
+description: Auditor de cibersegurança autônomo (OWASP Top 10, OWASP API4 Contenção Pós-Login, OWASP LLM Top 10, NIST SP 800-63B Auth/MFA/Passkeys, Supply Chain / Zero-Slop-Squatting e Threat Modeling STRIDE) para projetos construídos com IA. Gera manifesto JSON (`.arch-security/security-manifest.json`), prompt standalone de remediação (`.arch-security/remediation-prompt.md`), sinal `[NEXT_ACTION_HINT]` no CLI e travas automáticas (`security-fitness.test.ts`), funcionando 100% sem depender de outras skills e integrando-se opcionalmente ao `repo-refactor`.
 disable-model-invocation: true
 ---
 
@@ -28,6 +28,7 @@ Verifique se existe `.arch-security.json` na raiz do repositório alvo. Se não 
 ```json
 {
   "authPattern": "requireAuthenticatedTenant(",
+  "rateLimitPattern": "enforceRateLimit(",
   "apiDir": "src/app/api",
   "publicRoutes": ["webhooks/billing/route.ts"],
   "auditedSinks": [
@@ -49,7 +50,7 @@ node "<diretorio-da-skill>/repo-security/scripts/check_security.cjs" "<caminho-d
 # Opções: --json | --lang en|pt-BR | --dry-run (supressões justificadas via `ignoredFindings` no `.arch-security.json`)
 ```
 
-O script executa 7 scanners (Auth Boundary, Secrets & Webhooks, Dangerous Sinks, HTTP Headers & Cookies, Uploads & ReDoS, LLM Prompt Injection, Supply Chain & `.gitignore`) e produz:
+O script executa 8 scanners (Auth Boundary, Secrets & Webhooks, Dangerous Sinks, HTTP Headers & Cookies, Uploads & ReDoS, LLM Prompt Injection, Supply Chain & `.gitignore`, e Post-Login Containment OWASP API4 / Auth Crypto NIST 800-63B) e produz:
 - `.arch-security/security-manifest.json` — achados estruturados (`P0`–`P3`, `owaspRef`, `wave` `W0`–`W3`);
 - `.arch-security/remediation-prompt.md` — **prompt standalone pronto** para qualquer IA remediar os achados;
 - **`[NEXT_ACTION_HINT]` no `stdout`** — aviso automático ao CLI informando quantos `P0`/`P1`/`P2` existem e qual arquivo ler a seguir.
@@ -81,4 +82,4 @@ Sempre que o usuário pedir uma análise preventiva antes de codar, responda em 
 ---
 
 ## 4. Referência Profunda (Sob Demanda)
-- Consulte [`references/security-checklist.md`](./references/security-checklist.md) para a lista completa OWASP Top 10, OWASP LLM Top 10, política *Zero-Slop-Squatting* e template de `security-fitness.test.ts`.
+- Consulte [`references/security-checklist.md`](./references/security-checklist.md) para a lista completa OWASP Top 10, **Auth/MFA/Passkeys (NIST SP 800-63B Rev. 4)**, **Contenção Pós-Login (OWASP API4:2023)**, OWASP LLM Top 10, política *Zero-Slop-Squatting* e template de `security-fitness.test.ts`.

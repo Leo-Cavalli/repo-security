@@ -1,9 +1,9 @@
-# 🛡️ Repo Security — Auditor Autônomo de Cibersegurança & Threat Modeling STRIDE (`repo-security` v1.1.0)
+# 🛡️ Repo Security — Auditor Autônomo de Cibersegurança & Threat Modeling STRIDE (`repo-security` v1.2.0)
 
 > [🇺🇸 Read in English](./README.md) | 🇧🇷 **Português (BR)**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Version: 1.1.0](https://img.shields.io/badge/Version-1.1.0-cyan.svg)](./package.json)
+[![Version: 1.2.0](https://img.shields.io/badge/Version-1.2.0-cyan.svg)](./package.json)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-emerald.svg)](#)
 [![Sob Demanda](https://img.shields.io/badge/Trigger-Sob_Demanda-amber.svg)](./SKILL.md)
 [![Ecossistema 5 Skills](https://img.shields.io/badge/Ecosystem-architect_%2B_builder_%2B_visualizer_%2B_refactor_%2B_security-purple.svg)](https://github.com/Leo-Cavalli/repo-visualizer)
@@ -15,7 +15,7 @@ Seguindo o **Princípio de Kerckhoffs**, a skill pública contém **apenas padr�
 
 ---
 
-## 🔍 7 Scanners Estáticos Determinísticos (0 Tokens de LLM)
+## 🔍 8 Scanners Estáticos Determinísticos (0 Tokens de LLM)
 
 O `scripts/check_security.cjs` audita qualquer repositório apenas com Node.js nativo:
 1. **Fronteira de Auth em APIs (`P0` · OWASP A01):** detecta rotas privadas sem chamada autoritativa de autenticação no servidor (respeitando `publicRoutes` no `.arch-security.json`).
@@ -25,6 +25,7 @@ O `scripts/check_security.cjs` audita qualquer repositório apenas com Node.js n
 5. **Uploads & ReDoS (`P1` · OWASP A03/A04):** detecta campos Zod de upload/base64 sem `.max()` e `new RegExp(...)` dinâmico sem allowlist estrita.
 6. **Segurança de IA / LLMs (`P2` · OWASP LLM01):** verifica delimitadores de input não confiável e guardrails anti-prompt-injection em chamadas `generateObject` / `generateText`.
 7. **Supply Chain & Higiene de Artefatos (`P1`/`P2` · OWASP A06):** alerta se `.arch-security/` não estiver no `.gitignore` e sinaliza hooks `preinstall`/`postinstall` no `package.json`.
+8. **Contenção Pós-Login & Criptografia de Auth (`P0`/`P2` · OWASP API4:2023 / NIST SP 800-63B):** flagra hash fraco de senha (`MD5`/`SHA-1`), rotas autenticadas pesadas (`import`, `export`, `ai`, `scan`, `upload`, `bulk`, `pdf`) sem Rate Limit / limite de concorrência / cota por `userId`, e inicialização de banco sem `statement_timeout`.
 
 ---
 
@@ -49,7 +50,7 @@ git clone https://github.com/Leo-Cavalli/repo-security.git ~/.agents/skills/repo
 
 ---
 
-## 💻 Uso via CLI (`v1.1.0`)
+## 💻 Uso via CLI (`v1.2.0`)
 
 ```bash
 # Auditoria determinística completa com Risk Score (1-5)

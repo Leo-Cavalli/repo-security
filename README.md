@@ -1,9 +1,9 @@
-# 🛡️ Repo Security — Autonomous Cybersecurity Auditor & STRIDE Threat Modeling (`repo-security` v1.1.0)
+# 🛡️ Repo Security — Autonomous Cybersecurity Auditor & STRIDE Threat Modeling (`repo-security` v1.2.0)
 
 > 🇺🇸 **English** | [🇧🇷 Leia em Português](./README.pt-BR.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Version: 1.1.0](https://img.shields.io/badge/Version-1.1.0-cyan.svg)](./package.json)
+[![Version: 1.2.0](https://img.shields.io/badge/Version-1.2.0-cyan.svg)](./package.json)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-emerald.svg)](#)
 [![On-Demand Invocation](https://img.shields.io/badge/Trigger-Explicit_Only-amber.svg)](./SKILL.md)
 [![5-Skill Ecosystem](https://img.shields.io/badge/Ecosystem-architect_%2B_builder_%2B_visualizer_%2B_refactor_%2B_security-purple.svg)](https://github.com/Leo-Cavalli/repo-visualizer)
@@ -15,7 +15,7 @@ Following **Kerckhoffs's Principle**, the public skill holds **only universal se
 
 ---
 
-## 🔍 7 Deterministic Static Scanners (0 LLM Tokens)
+## 🔍 8 Deterministic Static Scanners (0 LLM Tokens)
 
 `scripts/check_security.cjs` audits any codebase without external npm dependencies:
 1. **API Auth Boundary (`P0` · OWASP A01):** detects private API routes missing authoritative server-side authentication (respecting `publicRoutes` in `.arch-security.json`).
@@ -25,6 +25,7 @@ Following **Kerckhoffs's Principle**, the public skill holds **only universal se
 5. **Uploads & Dynamic RegExp ReDoS (`P1` · OWASP A03/A04):** detects unbounded upload/base64 Zod schemas missing `.max()` and dynamic `new RegExp(...)` without strict allowlists.
 6. **LLM / AI Safety (`P2` · OWASP LLM01):** checks `generateObject` / `generateText` prompts for untrusted-input delimiters and anti-prompt-injection guardrails.
 7. **Supply Chain & Artifact Hygiene (`P1`/`P2` · OWASP A06):** verifies `.arch-security/` is listed in `.gitignore` and flags lifecycle install scripts (`preinstall`/`postinstall`).
+8. **Post-Login Containment & Auth Crypto (`P0`/`P2` · OWASP API4:2023 / NIST SP 800-63B):** flags weak password hashing (`MD5`/`SHA-1`), heavy authenticated API routes (`import`, `export`, `ai`, `scan`, `upload`, `bulk`, `pdf`) missing per-user rate limit / concurrency / quota guards, and DB clients initialized without `statement_timeout`.
 
 ---
 
@@ -55,7 +56,7 @@ git clone https://github.com/Leo-Cavalli/repo-security.git ~/.gemini/skills/repo
 
 ---
 
-## 💻 CLI Usage (`v1.1.0`)
+## 💻 CLI Usage (`v1.2.0`)
 
 ```bash
 # Run deterministic audit with Risk Score (1-5)

@@ -106,10 +106,12 @@ function loadSecurityConfig(absRepo) {
   const cfgPath = path.join(absRepo, '.arch-security.json');
   const defaults = {
     authPattern: null,
+    rateLimitPattern: null,
     apiDir: 'src/app/api',
     publicRoutes: [],
     auditedSinks: [],
-    requireSecurityHeaders: true
+    requireSecurityHeaders: true,
+    requirePostLoginContainment: true
   };
   if (!fs.existsSync(cfgPath)) return { config: defaults, hasConfig: false };
   try {
@@ -366,6 +368,71 @@ function auditSecurity(absRepo, options = {}) {
     } catch {}
   }
 
+  // 8. Post-Login Resource Containment & Auth Cryptography (OWASP API4:2023 / NIST SP 800-63B)
+  const weakPwdHashRe = /createHash\s*\(\s*['"](md5|sha1)['"]\s*\)/i;
+  const heavyRoutePathRe = /(import|export|\/ai\/|scan|upload|batch|bulk|report|pdf|generate)/i;
+  const heavyRouteBodyRe = /\b(generateObject|generateText|parseStatement|exportTransactions|bulkCreate|insertMany)\b/;
+  const defaultRateLimitRe = /\b(rateLimit|checkRateLimit|enforceRateLimit|consumeRateLimit|withRateLimit|withConcurrencyLimit|acquireSlot|concurrencyLimit|checkQuota|enforceQuota|ratelimit|Ratelimit|limiter)\b/i;
+  const dbInitPathRe = /(^|\/)(db|database|postgres|prisma)(\/index)?\.[jt]sx?$/i;
+
+  for (const f of prodFiles) {
+    const content = fs.readFileSync(f.full, 'utf8');
+
+    // 8a. Weak password hashing (NIST SP 800-63B / OWASP A02)
+    if (weakPwdHashRe.test(content) && /\bpassword\b/i.test(content)) {
+      push({
+        severity: 'P0',
+        category: 'Weak Password Cryptography',
+        owaspRef: 'OWASP A02 / NIST SP 800-63B',
+        file: f.rel,
+        line: findLineNumber(content, weakPwdHashRe),
+        message: 'Weak hash algorithm (MD5/SHA-1) detected in password-handling code.',
+        remediation: 'Use Argon2id, scrypt, or delegate authentication to a modern audited identity provider.'
+      });
+    }
+
+    if (config.requirePostLoginContainment !== false) {
+      // 8b. Heavy private API routes missing per-user rate limit / concurrency containment (OWASP API4)
+      if (f.rel.startsWith(apiPrefix) && /route\.[jt]sx?$/.test(f.rel)) {
+        const relFromApi = f.rel.slice(apiPrefix.length);
+        if (!publicSet.has(relFromApi) && !publicSet.has(f.rel)) {
+          const isHeavy = heavyRoutePathRe.test(f.rel) || heavyRouteBodyRe.test(content);
+          if (isHeavy) {
+            const hasContainment = config.rateLimitPattern
+              ? content.includes(config.rateLimitPattern)
+              : defaultRateLimitRe.test(content);
+            if (!hasContainment) {
+              push({
+                severity: 'P2',
+                category: 'Post-Login Containment (OWASP API4)',
+                owaspRef: 'OWASP API4:2023 — Unrestricted Resource Consumption',
+                file: f.rel,
+                line: 1,
+                message: 'Heavy/expensive authenticated API route lacks visible per-user rate limit, concurrency cap, or quota guard.',
+                remediation: 'Enforce a per-userId Token Bucket + Concurrency Limiter (HTTP 429 + Retry-After) so a compromised account cannot exhaust CPU, DB, or LLM budgets.'
+              });
+            }
+          }
+        }
+      }
+
+      // 8c. DB pool/client missing statement_timeout / query_timeout (OWASP API4)
+      if (dbInitPathRe.test(f.rel) && /\b(postgres\s*\(|new\s+Pool\s*\()/.test(content)) {
+        if (!/(statement_timeout|query_timeout)/i.test(content)) {
+          push({
+            severity: 'P2',
+            category: 'DB Timeout Containment (OWASP API4)',
+            owaspRef: 'OWASP API4:2023 — Unrestricted Resource Consumption',
+            file: f.rel,
+            line: findLineNumber(content, /\b(postgres\s*\(|new\s+Pool\s*\()/),
+            message: 'Database client initialization lacks an explicit `statement_timeout` or `query_timeout` ceiling.',
+            remediation: 'Configure PostgreSQL `statement_timeout` (e.g., 10s–15s) on the DB client/pool to bound runaway queries.'
+          });
+        }
+      }
+    }
+  }
+
   const { kept: filteredFindings, suppressed: suppressedCount } = applyIgnoredFindings(findings, config.ignoredFindings);
 
   const summary = {
@@ -378,8 +445,8 @@ function auditSecurity(absRepo, options = {}) {
   const riskScore = computeRiskScore(summary, prodFiles.map((f) => f.rel));
 
   return {
-    schemaVersion: '1.1.0',
-    generator: 'repo-security v1.1.0',
+    schemaVersion: '1.2.0',
+    generator: 'repo-security v1.2.0',
     generatedAt: new Date().toISOString(),
     repoName: path.basename(absRepo),
     repoPath: absRepo,
@@ -484,7 +551,7 @@ function main() {
   }
 
   const s = manifest.summary;
-  console.log(`\n🛡️  [repo-security v1.1.0] Deterministic Security Audit (${opts.lang})`);
+  console.log(`\n🛡️  [${manifest.generator}] Deterministic Security Audit (${opts.lang})`);
   console.log(`📂 Repository: ${manifest.repoPath} (${manifest.scannedFiles} file(s)${manifest.changedOnly ? ' — --changed mode' : ''})`);
   console.log(`⚙️  Config (.arch-security.json): ${manifest.hasSecurityConfig ? 'loaded' : 'default heuristics'}${manifest.suppressedCount > 0 ? ` | suppressed: ${manifest.suppressedCount}` : ''}`);
   console.log(`📊 Findings: ${s.p0} P0 | ${s.p1} P1 | ${s.p2} P2 | ${s.p3} P3 | Risk Score: ${manifest.riskScore}/5\n`);

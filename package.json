@@ -1,7 +1,7 @@
 {
   "name": "repo-security-skill",
-  "version": "1.1.0",
-  "description": "Autonomous Zero-Dependency Cybersecurity Auditor, STRIDE Threat Modeling & Remediation Skill for AI Agents (OWASP Top 10, OWASP LLM Top 10, Supply Chain / Zero-Slop-Squatting).",
+  "version": "1.2.0",
+  "description": "Autonomous Zero-Dependency Cybersecurity Auditor, STRIDE Threat Modeling & Remediation Skill for AI Agents (OWASP Top 10, OWASP API4 Post-Login Containment, NIST SP 800-63B Auth/MFA, OWASP LLM Top 10, Supply Chain).",
   "license": "MIT",
   "bin": {
     "repo-security-check": "./scripts/check_security.cjs"

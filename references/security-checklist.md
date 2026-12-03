@@ -1,11 +1,11 @@
-# Repo Security — Reference Checklist (OWASP Web, OWASP LLM & Supply Chain)
+# Repo Security — Reference Checklist (OWASP Web, Auth/MFA NIST 800-63B, OWASP API4, OWASP LLM & Supply Chain)
 
 > Loaded on demand when running deep audits, STRIDE Threat Modeling, or generating `security-fitness.test.ts`.
 
 ---
 
 ## 1. Princípio de Kerckhoffs (Open Standards vs. Private Secrets)
-- **Public / Reusable (belongs in this skill):** OWASP rules, HMAC-SHA256 verification patterns, header templates, static scanners, fitness test templates.
+- **Public / Reusable (belongs in this skill):** OWASP rules, NIST 800-63B auth standards, OWASP API4 containment patterns, HMAC-SHA256 verification patterns, header templates, static scanners, fitness test templates.
 - **Private / Project-Only (NEVER put in public skills):** cryptographic keys/secrets (`.env`), real allowlists (`.arch-security.json` in private repos), open vulnerability reports (`.arch-security/` MUST stay in `.gitignore`), anti-fraud thresholds, and production WAF/infra topology.
 
 ---
@@ -30,7 +30,27 @@
 
 ---
 
-## 3. OWASP Top 10 for LLM Applications (AI Features)
+## 3. Strong Authentication & Session Hardening (NIST SP 800-63B Rev. 4 / W3C WebAuthn)
+
+1. **Delegate Password Storage & MFA:** Never roll custom password hashing (`MD5`/`SHA-1` forbidden; use `Argon2id`/`scrypt` or delegate to an audited identity provider). Support **MFA (`AAL2`)** via **TOTP (RFC 6238)** or phishing-resistant **Passkeys / WebAuthn (FIDO2)** cryptographically bound to the exact RP origin/domain.
+2. **Refresh Token Rotation (RTR) & Reuse Detection:** Keep access tokens short-lived (e.g., 5–15 min). Issue single-use refresh tokens stored in `HttpOnly; Secure; SameSite` cookies; if a previously rotated token is replayed, revoke the entire token family immediately.
+3. **Step-Up Authentication (`AAL2`):** Require recent second-factor verification before high-risk mutations (email/password/MFA change, large financial transfers, mass export, or account/tenant deletion).
+4. **Anti-Enumeration & Breach Screening:** Return generic login/reset error messages and check new passwords against breached-password corpuses (NIST 800-63B) rather than arbitrary composition rules.
+
+---
+
+## 4. Post-Login Compromised-Account Containment (OWASP API4:2023)
+
+Assume an attacker can hijack a valid session and rotate IPs freely via VPNs/residential proxies:
+1. **Identity-Keyed Rate Limiting (Not Just IP):** Key Token Bucket / Sliding Window limiters by **`userId` / `tenantId`** (returning `HTTP 429` + `Retry-After`) — IP-only limits fail against VPN rotation and shared NATs.
+2. **Concurrency Limiter on Heavy Endpoints:** Cap in-flight parallel requests per `userId` (e.g., 1–2 concurrent imports/exports/AI scans) so a single compromised account cannot exhaust worker pools or database connections.
+3. **Tenant Write & Budget Quotas:** Enforce daily/hourly ceilings on bulk mutations, file imports, exports, and paid external API/LLM calls, plus strict Zod array/payload `.max(...)` caps.
+4. **Database Ceiling (`statement_timeout`):** Configure `statement_timeout` (e.g., 10s–15s) on the PostgreSQL client/pool and enforce mandatory pagination caps (`limit <= 100`) on list/export queries.
+5. **Session Kill Switch & Audit Trail:** Provide server-side session revocation ("Sign out all devices") and emit structured security logs (`userId`, `route`, `status`, `quotaExceeded`) without leaking PII/secrets.
+
+---
+
+## 5. OWASP Top 10 for LLM Applications (AI Features)
 
 1. **LLM01 — Prompt Injection:** Wrap untrusted user text/receipts in explicit delimiters (`<untrusted_user_input>...</untrusted_user_input>`) and instruct the system prompt to treat inner content strictly as untrusted data.
 2. **LLM02 — Insecure Output Handling:** Always parse LLM outputs through strict schemas (Zod) with bounded array lengths (e.g., `.max(20)`) and require human confirmation before financial/destructive writes.
@@ -38,7 +58,7 @@
 
 ---
 
-## 4. Supply Chain & Zero-Slop-Squatting Policy
+## 6. Supply Chain & Zero-Slop-Squatting Policy
 
 Before installing any new `npm` / `pip` package suggested by an AI agent:
 1. **Native-First Check:** Can this be solved in < 150 lines with standard runtime APIs (`node:crypto`, `node:zlib`, `Intl`, Web APIs)? If yes, avoid adding a dependency.
@@ -47,7 +67,7 @@ Before installing any new `npm` / `pip` package suggested by an AI agent:
 
 ---
 
-## 5. Starter Template: `security-fitness.test.ts` (Vitest)
+## 7. Starter Template: `security-fitness.test.ts` (Vitest)
 
 ```ts
 import fs from 'node:fs';
