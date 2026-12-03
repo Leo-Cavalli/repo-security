@@ -1,9 +1,9 @@
-# 🛡️ Repo Security — Auditor Autônomo de Cibersegurança & Threat Modeling STRIDE (`repo-security` v1.0.0)
+# 🛡️ Repo Security — Auditor Autônomo de Cibersegurança & Threat Modeling STRIDE (`repo-security` v1.1.0)
 
 > [🇺🇸 Read in English](./README.md) | 🇧🇷 **Português (BR)**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Version: 1.0.0](https://img.shields.io/badge/Version-1.0.0-cyan.svg)](./package.json)
+[![Version: 1.1.0](https://img.shields.io/badge/Version-1.1.0-cyan.svg)](./package.json)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-emerald.svg)](#)
 [![Sob Demanda](https://img.shields.io/badge/Trigger-Sob_Demanda-amber.svg)](./SKILL.md)
 [![Ecossistema 5 Skills](https://img.shields.io/badge/Ecosystem-architect_%2B_builder_%2B_visualizer_%2B_refactor_%2B_security-purple.svg)](https://github.com/Leo-Cavalli/repo-visualizer)
@@ -49,16 +49,19 @@ git clone https://github.com/Leo-Cavalli/repo-security.git ~/.agents/skills/repo
 
 ---
 
-## 💻 Uso via CLI
+## 💻 Uso via CLI (`v1.1.0`)
 
 ```bash
-# Auditoria determinística completa (pt-BR ou en)
+# Auditoria determinística completa com Risk Score (1-5)
 node ~/.agents/skills/repo-security/scripts/check_security.cjs /caminho/do/repo --lang pt-BR
+
+# Modo pré-commit / CI (só arquivos alterados no git + exit code 1 se P0/P1)
+node ~/.agents/skills/repo-security/scripts/check_security.cjs /caminho/do/repo --changed --fail-on P1
 
 # Saída JSON para CI
 node ~/.agents/skills/repo-security/scripts/check_security.cjs /caminho/do/repo --json
 
-# Simulação sem gravar arquivos
+# Simulação sem gravar arquivos (suporta supressões justificadas via `ignoredFindings` no `.arch-security.json`)
 node ~/.agents/skills/repo-security/scripts/check_security.cjs /caminho/do/repo --dry-run
 ```
 

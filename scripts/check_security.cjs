@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const IGNORE_DIRS = new Set([
   'node_modules', '.next', '.git', 'dist', 'build', 'out',
@@ -19,6 +20,56 @@ const IGNORE_DIRS = new Set([
 ]);
 
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
+const SENSITIVE_PATH_RE = /(auth|billing|webhook|middleware|security|crypto|payment|schema|session|token)/i;
+
+function getGitChangedFiles(absRepo) {
+  try {
+    const out = execFileSync('git', ['status', '--porcelain'], {
+      cwd: absRepo,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    const changed = new Set();
+    for (const line of out.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      let filePart = line.slice(3).trim();
+      if (filePart.includes(' -> ')) filePart = filePart.split(' -> ').pop().trim();
+      filePart = norm(filePart.replace(/^"|"$/g, ''));
+      if (filePart) changed.add(filePart);
+    }
+    return changed;
+  } catch {
+    return null;
+  }
+}
+
+function computeRiskScore(summary, scannedRelPaths) {
+  if (summary.p0 > 0) return 5;
+  const sensitiveCount = scannedRelPaths.filter((p) => SENSITIVE_PATH_RE.test(p)).length;
+  let score = 1;
+  if (summary.p1 > 0) score = Math.max(score, 4);
+  else if (summary.p2 > 0) score = Math.max(score, 2);
+  if (sensitiveCount >= 3 || scannedRelPaths.length >= 20) score = Math.min(5, Math.max(score, 3));
+  else if (sensitiveCount >= 1) score = Math.min(5, Math.max(score, 2));
+  return score;
+}
+
+function applyIgnoredFindings(findings, ignoredList) {
+  if (!Array.isArray(ignoredList) || ignoredList.length === 0) return { kept: findings, suppressed: 0 };
+  let suppressed = 0;
+  const kept = findings.filter((f) => {
+    const matched = ignoredList.some((ig) => {
+      if (!ig || !ig.reason) return false;
+      const fileOk = !ig.file || norm(ig.file) === f.file;
+      const catOk = !ig.category || String(f.category).toLowerCase().includes(String(ig.category).toLowerCase());
+      const msgOk = !ig.messageContains || String(f.message).includes(ig.messageContains);
+      return fileOk && catOk && msgOk;
+    });
+    if (matched) suppressed++;
+    return !matched;
+  });
+  return { kept, suppressed };
+}
 
 function norm(p) {
   return String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
@@ -69,10 +120,11 @@ function loadSecurityConfig(absRepo) {
   }
 }
 
-function auditSecurity(absRepo) {
+function auditSecurity(absRepo, options = {}) {
   const { config, hasConfig } = loadSecurityConfig(absRepo);
   const allFiles = walkFiles(absRepo);
-  const prodFiles = allFiles.filter((f) => !isTestFile(f.rel));
+  const changedSet = options.changedOnly ? getGitChangedFiles(absRepo) : null;
+  const prodFiles = allFiles.filter((f) => !isTestFile(f.rel) && (!changedSet || changedSet.has(f.rel)));
   const findings = [];
 
   const push = (item) => {
@@ -190,7 +242,7 @@ function auditSecurity(absRepo) {
     .map((name) => path.join(absRepo, name))
     .find((p) => fs.existsSync(p));
 
-  if (nextConfigFile && config.requireSecurityHeaders !== false) {
+  if (nextConfigFile && config.requireSecurityHeaders !== false && (!changedSet || changedSet.has(norm(path.relative(absRepo, nextConfigFile))))) {
     const cfgText = fs.readFileSync(nextConfigFile, 'utf8');
     const relCfg = norm(path.relative(absRepo, nextConfigFile));
     const required = [
@@ -314,25 +366,31 @@ function auditSecurity(absRepo) {
     } catch {}
   }
 
+  const { kept: filteredFindings, suppressed: suppressedCount } = applyIgnoredFindings(findings, config.ignoredFindings);
+
   const summary = {
-    total: findings.length,
-    p0: findings.filter((f) => f.severity === 'P0').length,
-    p1: findings.filter((f) => f.severity === 'P1').length,
-    p2: findings.filter((f) => f.severity === 'P2').length,
-    p3: findings.filter((f) => f.severity === 'P3').length
+    total: filteredFindings.length,
+    p0: filteredFindings.filter((f) => f.severity === 'P0').length,
+    p1: filteredFindings.filter((f) => f.severity === 'P1').length,
+    p2: filteredFindings.filter((f) => f.severity === 'P2').length,
+    p3: filteredFindings.filter((f) => f.severity === 'P3').length
   };
+  const riskScore = computeRiskScore(summary, prodFiles.map((f) => f.rel));
 
   return {
-    schemaVersion: '1.0.0',
-    generator: 'repo-security v1.0.0',
+    schemaVersion: '1.1.0',
+    generator: 'repo-security v1.1.0',
     generatedAt: new Date().toISOString(),
     repoName: path.basename(absRepo),
     repoPath: absRepo,
+    changedOnly: Boolean(changedSet),
     hasSecurityConfig: hasConfig,
     gitignoreSafe,
     scannedFiles: prodFiles.length,
+    suppressedCount,
+    riskScore,
     summary,
-    findings
+    findings: filteredFindings
   };
 }
 
@@ -378,15 +436,25 @@ function buildStandalonePrompt(manifest, lang) {
 }
 
 function parseArgs(argv) {
-  const opts = { target: process.cwd(), json: false, dryRun: false, lang: 'en' };
+  const opts = { target: process.cwd(), json: false, dryRun: false, changedOnly: false, failOn: null, lang: 'en' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') opts.json = true;
     else if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--changed') opts.changedOnly = true;
+    else if (a === '--fail-on' && argv[i + 1]) opts.failOn = String(argv[++i]).toUpperCase();
     else if (a === '--lang' && argv[i + 1]) opts.lang = argv[++i];
     else if (!a.startsWith('--')) opts.target = a;
   }
   return opts;
+}
+
+function shouldFail(summary, failOn) {
+  if (!failOn) return false;
+  if (failOn === 'P0') return summary.p0 > 0;
+  if (failOn === 'P1') return summary.p0 > 0 || summary.p1 > 0;
+  if (failOn === 'P2') return summary.p0 > 0 || summary.p1 > 0 || summary.p2 > 0;
+  return false;
 }
 
 function main() {
@@ -397,7 +465,7 @@ function main() {
     process.exit(1);
   }
 
-  const manifest = auditSecurity(absRepo);
+  const manifest = auditSecurity(absRepo, { changedOnly: opts.changedOnly });
   const promptMd = buildStandalonePrompt(manifest, opts.lang);
   const outDir = path.join(absRepo, '.arch-security');
   const manifestPath = path.join(outDir, 'security-manifest.json');
@@ -411,14 +479,15 @@ function main() {
 
   if (opts.json) {
     console.log(JSON.stringify(manifest, null, 2));
+    if (shouldFail(manifest.summary, opts.failOn)) process.exit(1);
     return;
   }
 
   const s = manifest.summary;
-  console.log(`\n🛡️  [repo-security v1.0.0] Deterministic Security Audit (${opts.lang})`);
-  console.log(`📂 Repository: ${manifest.repoPath} (${manifest.scannedFiles} files scanned)`);
-  console.log(`⚙️  Config (.arch-security.json): ${manifest.hasSecurityConfig ? 'loaded' : 'default heuristics'}`);
-  console.log(`📊 Findings: ${s.p0} P0 | ${s.p1} P1 | ${s.p2} P2 | ${s.p3} P3\n`);
+  console.log(`\n🛡️  [repo-security v1.1.0] Deterministic Security Audit (${opts.lang})`);
+  console.log(`📂 Repository: ${manifest.repoPath} (${manifest.scannedFiles} file(s)${manifest.changedOnly ? ' — --changed mode' : ''})`);
+  console.log(`⚙️  Config (.arch-security.json): ${manifest.hasSecurityConfig ? 'loaded' : 'default heuristics'}${manifest.suppressedCount > 0 ? ` | suppressed: ${manifest.suppressedCount}` : ''}`);
+  console.log(`📊 Findings: ${s.p0} P0 | ${s.p1} P1 | ${s.p2} P2 | ${s.p3} P3 | Risk Score: ${manifest.riskScore}/5\n`);
 
   for (const f of manifest.findings) {
     console.log(`  [${f.severity}] ${f.id} ${f.file}:${f.line} — ${f.message}`);
@@ -436,13 +505,15 @@ function main() {
   }
 
   // Explicit CLI Agentic Nudge (100% standalone, optional repo-refactor bridge)
-  console.log(`[NEXT_ACTION_HINT] Findings: ${s.p0} P0 | ${s.p1} P1 | ${s.p2} P2 | ${s.p3} P3`);
+  console.log(`[NEXT_ACTION_HINT] Findings: ${s.p0} P0 | ${s.p1} P1 | ${s.p2} P2 | ${s.p3} P3 (Risk ${manifest.riskScore}/5)`);
   if (s.total > 0) {
     console.log('-> Optional integration: if `repo-refactor` is installed, run it to absorb `.arch-security/security-manifest.json` into Wave 1 batches.');
     console.log('-> Standalone mode (no other skill required): read `.arch-security/remediation-prompt.md` and ask the user for confirmation before applying P0/P1 fixes.');
   } else {
     console.log('-> Security gate clean. Keep `security-fitness.test.ts` active in CI.');
   }
+
+  if (shouldFail(s, opts.failOn)) process.exit(1);
 }
 
 module.exports = { auditSecurity, buildStandalonePrompt };

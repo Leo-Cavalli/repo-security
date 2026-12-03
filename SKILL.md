@@ -44,7 +44,9 @@ Verifique se existe `.arch-security.json` na raiz do repositório alvo. Se não 
 ### Fase 2 — Executar o Auditor Determinístico (0 Tokens de LLM)
 ```bash
 node "<diretorio-da-skill>/repo-security/scripts/check_security.cjs" "<caminho-do-repositorio>"
-# Opções: --json | --lang en|pt-BR | --dry-run
+# Modo rápido pré-commit / CI (só arquivos alterados no git + exit code 1 se P0/P1):
+node "<diretorio-da-skill>/repo-security/scripts/check_security.cjs" "<caminho-do-repositorio>" --changed --fail-on P1
+# Opções: --json | --lang en|pt-BR | --dry-run (supressões justificadas via `ignoredFindings` no `.arch-security.json`)
 ```
 
 O script executa 7 scanners (Auth Boundary, Secrets & Webhooks, Dangerous Sinks, HTTP Headers & Cookies, Uploads & ReDoS, LLM Prompt Injection, Supply Chain & `.gitignore`) e produz:

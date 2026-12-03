@@ -1,9 +1,9 @@
-# 🛡️ Repo Security — Autonomous Cybersecurity Auditor & STRIDE Threat Modeling (`repo-security` v1.0.0)
+# 🛡️ Repo Security — Autonomous Cybersecurity Auditor & STRIDE Threat Modeling (`repo-security` v1.1.0)
 
 > 🇺🇸 **English** | [🇧🇷 Leia em Português](./README.pt-BR.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Version: 1.0.0](https://img.shields.io/badge/Version-1.0.0-cyan.svg)](./package.json)
+[![Version: 1.1.0](https://img.shields.io/badge/Version-1.1.0-cyan.svg)](./package.json)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-emerald.svg)](#)
 [![On-Demand Invocation](https://img.shields.io/badge/Trigger-Explicit_Only-amber.svg)](./SKILL.md)
 [![5-Skill Ecosystem](https://img.shields.io/badge/Ecosystem-architect_%2B_builder_%2B_visualizer_%2B_refactor_%2B_security-purple.svg)](https://github.com/Leo-Cavalli/repo-visualizer)
@@ -55,16 +55,19 @@ git clone https://github.com/Leo-Cavalli/repo-security.git ~/.gemini/skills/repo
 
 ---
 
-## 💻 CLI Usage
+## 💻 CLI Usage (`v1.1.0`)
 
 ```bash
-# Run deterministic audit (English or pt-BR)
+# Run deterministic audit with Risk Score (1-5)
 node ~/.agents/skills/repo-security/scripts/check_security.cjs /path/to/repo --lang en
+
+# Fast pre-commit / CI mode (git-changed files only + exit code 1 on P0/P1)
+node ~/.agents/skills/repo-security/scripts/check_security.cjs /path/to/repo --changed --fail-on P1
 
 # Machine-readable JSON output for CI
 node ~/.agents/skills/repo-security/scripts/check_security.cjs /path/to/repo --json
 
-# Dry run (no files written)
+# Dry run (no files written; justified suppressions supported via `ignoredFindings` in `.arch-security.json`)
 node ~/.agents/skills/repo-security/scripts/check_security.cjs /path/to/repo --dry-run
 ```
 
