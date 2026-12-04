@@ -256,18 +256,29 @@ function auditSecurity(absRepo, options = {}) {
       'no-store'
     ];
     const missing = required.filter((h) => !cfgText.includes(h));
-    if (missing.length > 0) {
-      push({
-        severity: 'P1',
-        category: 'HTTP Security Headers',
-        owaspRef: 'OWASP A05: Security Misconfiguration',
-        file: relCfg,
-        line: 1,
-        message: `Missing recommended HTTP security headers/directives: ${missing.join(', ')}.`,
-        remediation: 'Add headers() in next.config.* enforcing CSP, X-Frame-Options, HSTS, nosniff, Referrer-Policy, and Cache-Control: no-store on /api/:path*.'
-      });
+      if (missing.length > 0) {
+        push({
+          severity: 'P1',
+          category: 'HTTP Security Headers',
+          owaspRef: 'OWASP A05: Security Misconfiguration',
+          file: relCfg,
+          line: 1,
+          message: `Missing recommended HTTP security headers/directives: ${missing.join(', ')}.`,
+          remediation: 'Add headers() in next.config.* enforcing CSP, X-Frame-Options, HSTS, nosniff, Referrer-Policy, and Cache-Control: no-store on /api/:path*.'
+        });
+      }
+      if (cfgText.includes("'unsafe-eval'") && !/NODE_ENV\s*!==\s*['"]production['"]|isDev\b/.test(cfgText)) {
+        push({
+          severity: 'P2',
+          category: 'Permissive CSP (unsafe-eval)',
+          owaspRef: 'OWASP A05: Security Misconfiguration',
+          file: relCfg,
+          line: findLineNumber(cfgText, "'unsafe-eval'"),
+          message: "Content-Security-Policy enables `'unsafe-eval'` unconditionally in production.",
+          remediation: "Restrict `'unsafe-eval'` to `process.env.NODE_ENV !== 'production'` (Next.js dev HMR) so production CSP blocks dynamic JS evaluation."
+        });
+      }
     }
-  }
 
   for (const f of prodFiles) {
     if (!f.rel.startsWith(apiPrefix)) continue;
@@ -445,8 +456,8 @@ function auditSecurity(absRepo, options = {}) {
   const riskScore = computeRiskScore(summary, prodFiles.map((f) => f.rel));
 
   return {
-    schemaVersion: '1.2.0',
-    generator: 'repo-security v1.2.0',
+    schemaVersion: '1.2.1',
+    generator: 'repo-security v1.2.1',
     generatedAt: new Date().toISOString(),
     repoName: path.basename(absRepo),
     repoPath: absRepo,

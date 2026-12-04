@@ -1,13 +1,14 @@
 {
   "name": "repo-security-skill",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Autonomous Zero-Dependency Cybersecurity Auditor, STRIDE Threat Modeling & Remediation Skill for AI Agents (OWASP Top 10, OWASP API4 Post-Login Containment, NIST SP 800-63B Auth/MFA, OWASP LLM Top 10, Supply Chain).",
   "license": "MIT",
   "bin": {
     "repo-security-check": "./scripts/check_security.cjs"
   },
   "scripts": {
-    "audit": "node ./scripts/check_security.cjs"
+    "audit": "node ./scripts/check_security.cjs",
+    "test": "node --test tests/check_security.test.cjs"
   },
   "keywords": [
     "ai-skill",

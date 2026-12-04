@@ -1,7 +1,6 @@
 ---
 name: repo-security
-description: Auditor de cibersegurança autônomo (OWASP Top 10, OWASP API4 Contenção Pós-Login, OWASP LLM Top 10, NIST SP 800-63B Auth/MFA/Passkeys, Supply Chain / Zero-Slop-Squatting e Threat Modeling STRIDE) para projetos construídos com IA. Gera manifesto JSON (`.arch-security/security-manifest.json`), prompt standalone de remediação (`.arch-security/remediation-prompt.md`), sinal `[NEXT_ACTION_HINT]` no CLI e travas automáticas (`security-fitness.test.ts`), funcionando 100% sem depender de outras skills e integrando-se opcionalmente ao `repo-refactor`.
-disable-model-invocation: true
+description: ON-DEMAND ONLY (load ONLY when the user explicitly requests a cybersecurity audit, STRIDE Threat Model, security-fitness tests, or mentions repo-security). Auditor determinístico (OWASP Top 10, OWASP API4 Contenção Pós-Login, NIST 800-63B Auth/MFA, OWASP LLM Top 10 e Supply Chain) 100% autônomo.
 ---
 
 # Repo Security — Auditoria Determinística, Threat Modeling & Remediação Segura

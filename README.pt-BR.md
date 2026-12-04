@@ -1,15 +1,15 @@
-# 🛡️ Repo Security — Auditor Autônomo de Cibersegurança & Threat Modeling STRIDE (`repo-security` v1.2.0)
+# 🛡️ Repo Security — Auditor Autônomo de Cibersegurança & Threat Modeling STRIDE (`repo-security` v1.2.1)
 
 > [🇺🇸 Read in English](./README.md) | 🇧🇷 **Português (BR)**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Version: 1.2.0](https://img.shields.io/badge/Version-1.2.0-cyan.svg)](./package.json)
+[![Version: 1.2.1](https://img.shields.io/badge/Version-1.2.1-cyan.svg)](./package.json)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-emerald.svg)](#)
 [![Sob Demanda](https://img.shields.io/badge/Trigger-Sob_Demanda-amber.svg)](./SKILL.md)
 [![Ecossistema 5 Skills](https://img.shields.io/badge/Ecosystem-architect_%2B_builder_%2B_visualizer_%2B_refactor_%2B_security-purple.svg)](https://github.com/Leo-Cavalli/repo-visualizer)
 
 **Detecte falhas de segurança geradas por IA de forma determinística antes de ir para produção — com autonomia 100% standalone.**  
-O `repo-security` é uma **Skill Open Source de Cibersegurança sem dependências externas** para Agentes de IA (`disable-model-invocation: true` — acionada sob demanda para Threat Modeling STRIDE, auditorias pré-deploy e geração de *Security Fitness Functions*).
+O `repo-security` é uma **Skill Open Source de Cibersegurança sem dependências externas** para Agentes de IA (estritamente sob demanda — carregada apenas quando solicitada para Threat Modeling STRIDE, auditorias pré-deploy e geração de *Security Fitness Functions*).
 
 Seguindo o **Princípio de Kerckhoffs**, a skill pública contém **apenas padrões universais** (OWASP Top 10, OWASP LLM Top 10, Supply Chain / *Zero-Slop-Squatting*), enquanto allowlists, exceções auditadas e segredos ficam privados em `.arch-security.json` / `.env` e relatórios ficam ignorados no `.gitignore` em `.arch-security/`.
 
