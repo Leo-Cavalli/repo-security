@@ -1,9 +1,9 @@
-# 🛡️ Repo Security — Autonomous Cybersecurity Auditor & STRIDE Threat Modeling (`repo-security` v1.2.1)
+# 🛡️ Repo Security — Autonomous Cybersecurity Auditor & STRIDE Threat Modeling (`repo-security` v1.2.2)
 
 > 🇺🇸 **English** | [🇧🇷 Leia em Português](./README.pt-BR.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Version: 1.2.1](https://img.shields.io/badge/Version-1.2.1-cyan.svg)](./package.json)
+[![Version: 1.2.2](https://img.shields.io/badge/Version-1.2.2-cyan.svg)](./package.json)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-emerald.svg)](#)
 [![On-Demand Invocation](https://img.shields.io/badge/Trigger-Explicit_Only-amber.svg)](./SKILL.md)
 [![5-Skill Ecosystem](https://img.shields.io/badge/Ecosystem-architect_%2B_builder_%2B_visualizer_%2B_refactor_%2B_security-purple.svg)](https://github.com/Leo-Cavalli/repo-visualizer)

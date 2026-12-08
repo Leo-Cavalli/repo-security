@@ -441,6 +441,39 @@ function auditSecurity(absRepo, options = {}) {
           });
         }
       }
+
+      // 8d. Large upload/import API routes calling raw request.json() without pre-parse byte cap (OWASP API4)
+      if (f.rel.startsWith(apiPrefix) && /route\.[jt]sx?$/.test(f.rel)) {
+        const isLargeUploadRoute = /(upload|scan|import)/i.test(f.rel) || /\bfileBase64\b/.test(content);
+        if (isLargeUploadRoute && /\brequest\.json\s*\(/.test(content)) {
+          if (!/(content-length|readBoundedJsonBody|maxBytes|byteLength)/i.test(content)) {
+            push({
+              severity: 'P2',
+              category: 'Unbounded JSON Parse (OWASP API4)',
+              owaspRef: 'OWASP API4:2023 — Pre-Parse Memory Exhaustion',
+              file: f.rel,
+              line: findLineNumber(content, /\brequest\.json\s*\(/),
+              message: 'Upload/import route calls `request.json()` without checking `content-length` or bounding raw body bytes first.',
+              remediation: 'Check `content-length` and cap raw body byte length (returning HTTP 413) before calling `JSON.parse()`, as Zod `.max()` only runs after V8 heap allocation.'
+            });
+          }
+        }
+      }
+    }
+
+    // 8e. Direct ORM Repository missing multi-tenant filter (Anti-"RLS Theater" when using direct DATABASE_URL)
+    if (/\.(repository|repo)\.[jt]s$/i.test(f.rel) && /\b(drizzle-orm|@prisma\/client)\b/.test(content)) {
+      if (!/(userId|user_id|tenantId|tenant_id|organizationId|org_id)/i.test(content)) {
+        push({
+          severity: 'P1',
+          category: 'ORM Tenant Isolation (Anti-RLS Bypass)',
+          owaspRef: 'OWASP A01: Broken Access Control',
+          file: f.rel,
+          line: 1,
+          message: 'Direct ORM repository has no visible tenant filter (`userId` / `tenantId`). Direct DB connections (`postgres` role) bypass Supabase/PostgreSQL RLS by default.',
+          remediation: 'Scope every tenant query explicitly by `userId`/`tenantId` (or add a justified exception in `.arch-security.json` if this table is intentionally global).'
+        });
+      }
     }
   }
 
@@ -456,8 +489,8 @@ function auditSecurity(absRepo, options = {}) {
   const riskScore = computeRiskScore(summary, prodFiles.map((f) => f.rel));
 
   return {
-    schemaVersion: '1.2.1',
-    generator: 'repo-security v1.2.1',
+    schemaVersion: '1.2.2',
+    generator: 'repo-security v1.2.2',
     generatedAt: new Date().toISOString(),
     repoName: path.basename(absRepo),
     repoPath: absRepo,
